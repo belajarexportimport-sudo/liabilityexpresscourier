@@ -145,14 +145,18 @@ Nilai > $300 → Fee = CEILING((Nilai − $100) / 100) × $2.10</code>
         <div class="info-grid">
           <div class="info-item">
             <span class="info-label">Free coverage</span>
-            <span class="info-value">Hingga $100</span>
+            <span class="info-value">MAX($100, berat × $20/kg)</span>
           </div>
           <div class="info-item">
-            <span class="info-label">Min. fee ($100–$300)</span>
+            <span class="info-label">Rate per lbs (intl)</span>
+            <span class="info-value">$9.07/lbs = $20/kg</span>
+          </div>
+          <div class="info-item">
+            <span class="info-label">Min. fee (selisih ≤ $200)</span>
             <span class="info-value">$3.50 flat</span>
           </div>
           <div class="info-item">
-            <span class="info-label">Rate (> $300)</span>
+            <span class="info-label">Rate (selisih > $200)</span>
             <span class="info-value">$1.25 / $100</span>
           </div>
           <div class="info-item">
@@ -161,10 +165,12 @@ Nilai > $300 → Fee = CEILING((Nilai − $100) / 100) × $2.10</code>
           </div>
         </div>
         <div class="formula-box">
-          <p class="formula-title">📐 Formula FedEx</p>
-          <code>Nilai ≤ $100 → Gratis (sudah termasuk)<br>
-$100 &lt; Nilai ≤ $300 → Fee = $3.50<br>
-Nilai > $300 → Fee = CEILING(Nilai / 100) × $1.25</code>
+          <p class="formula-title">📐 Formula FedEx (Internasional)</p>
+          <code>FreeLiab = MAX($100, berat_kg × $20)<br><br>
+Nilai ≤ FreeLiab → Gratis<br>
+0 &lt; Selisih ≤ $200 → Fee = $3.50<br>
+Selisih &gt; $200 → Fee = CEILING(Selisih / 100) × $1.25<br><br>
+<em>Selisih = Nilai − FreeLiab</em></code>
         </div>
       </div>
 
@@ -184,6 +190,14 @@ Nilai > $300 → Fee = CEILING(Nilai / 100) × $1.25</code>
             <input type="number" id="fedex-valor-idr" class="form-input with-prefix" placeholder="0" min="0" step="1000" />
           </div>
         </div>
+        <div class="form-group">
+          <label class="form-label" for="fedex-weight">Berat Paket (kg) <span class="label-optional">— untuk free liability berbasis berat</span></label>
+          <div class="input-wrapper">
+            <span class="input-prefix">kg</span>
+            <input type="number" id="fedex-weight" class="form-input with-prefix" placeholder="0" min="0" step="0.1" />
+          </div>
+          <p class="form-hint">Kosongkan = gunakan flat $100. Isi berat = MAX($100, berat × $20)</p>
+        </div>
         <button class="btn btn-primary full-width" id="calc-fedex-btn">Hitung</button>
 
         <div class="result-box" id="fedex-result" style="display:none;">
@@ -191,8 +205,12 @@ Nilai > $300 → Fee = CEILING(Nilai / 100) × $1.25</code>
             <span>Nilai Barang</span>
             <span id="fedex-res-value">-</span>
           </div>
+          <div class="result-row" id="fedex-res-freeliab-row" style="display:none;">
+            <span>Free liability (berat-based)</span>
+            <span id="fedex-res-freeliab" class="tag-green">-</span>
+          </div>
           <div class="result-row">
-            <span>Coverage gratis</span>
+            <span>Coverage gratis (flat min.)</span>
             <span class="tag-green">$100</span>
           </div>
           <div class="result-row highlight">
@@ -228,6 +246,14 @@ Nilai > $300 → Fee = CEILING(Nilai / 100) × $1.25</code>
             <input type="number" id="cmp-valor-idr" class="form-input with-prefix" placeholder="0" min="0" step="1000" />
           </div>
         </div>
+        <div class="form-group">
+          <label class="form-label" for="cmp-weight">Berat Paket (kg) <span class="label-optional">— untuk FedEx free liability berbasis berat</span></label>
+          <div class="input-wrapper">
+            <span class="input-prefix">kg</span>
+            <input type="number" id="cmp-weight" class="form-input with-prefix" placeholder="0" min="0" step="0.1" />
+          </div>
+          <p class="form-hint">Mempengaruhi FedEx saja. UPS selalu flat $100.</p>
+        </div>
         <button class="btn btn-primary full-width" id="calc-cmp-btn">Bandingkan</button>
       </div>
 
@@ -244,6 +270,7 @@ Nilai > $300 → Fee = CEILING(Nilai / 100) × $1.25</code>
           <div class="cmp-fee" id="cmp-fedex-fee">-</div>
           <div class="cmp-fee-idr" id="cmp-fedex-fee-idr">-</div>
           <div class="cmp-note" id="cmp-fedex-note"></div>
+          <div class="cmp-liab" id="cmp-fedex-liab" style="display:none;"></div>
         </div>
       </div>
 

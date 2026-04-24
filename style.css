@@ -170,6 +170,8 @@ body {
 
 .form-group { margin-bottom: 1rem; }
 .form-label { display: block; font-size: 0.78rem; font-weight: 600; color: var(--text2); margin-bottom: 0.4rem; text-transform: uppercase; letter-spacing: 0.04em; }
+.label-optional { font-weight: 400; color: var(--text3); text-transform: none; letter-spacing: 0; font-size: 0.72rem; }
+.form-hint { font-size: 0.72rem; color: var(--text3); margin-top: 0.3rem; font-style: italic; }
 .input-wrapper { position: relative; display: flex; align-items: center; }
 .input-prefix {
   position: absolute; left: 0.85rem; color: var(--text3);
@@ -252,6 +254,7 @@ body {
 .cmp-fee { font-size: 1.6rem; font-weight: 800; color: var(--text); }
 .cmp-fee-idr { font-size: 0.85rem; color: var(--text2); margin-top: 0.25rem; }
 .cmp-note { margin-top: 0.75rem; font-size: 0.78rem; color: var(--text3); }
+.cmp-liab { margin-top: 0.4rem; font-size: 0.72rem; color: var(--success); font-style: italic; }
 .winner-badge {
   display: inline-block; margin-top: 0.75rem; padding: 0.2rem 0.75rem;
   background: rgba(16,185,129,0.15); border: 1px solid rgba(16,185,129,0.3);
