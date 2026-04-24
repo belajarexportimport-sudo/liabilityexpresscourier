@@ -1,205 +1,238 @@
 /**
  * Insurance / Liability Calculator — UPS & FedEx
  * ================================================
- * Referensi:
- *  - UPS Rate & Service Guide 2025
- *  - FedEx Standard List Rates 2026 (eff. Jan 5, 2026)
+ * Formula dari Excel:
  *
- * ===== FORMULA UPS =====
- * - Nilai ≤ $100           → Fee = $0 (termasuk dalam layanan)
- * - $100 < Nilai ≤ $300   → Fee = $2.70 (minimum flat)
- * - Nilai > $300           → Fee = CEILING((Nilai − $100) / 100) × $2.10
- * - UPS tidak pakai berat; free coverage selalu $100 flat
+ * ===== UPS =====
+ * =IF(E3 <= E4; 0; CEILING((E3 - E4) / E4; 1) * E5)
+ *   E3 = Nilai Barang (IDR)
+ *   E4 = Batas Gratis UPS (IDR)   ← juga dipakai sebagai step CEILING
+ *   E5 = Biaya Premi per Kelipatan (IDR)
  *
- * ===== FORMULA FEDEX (INTERNASIONAL) =====
- * Free Liability = MAX($100 , berat_kg × $20.00)   [= $9.07/lbs]
- * - Nilai ≤ freeLiability  → Fee = $0 (termasuk dalam layanan)
- * - freeLiab < Nilai ≤ freeLiab+$200 → Fee = $3.50 (minimum flat)
- * - Nilai > freeLiab+$200  → Fee = CEILING((Nilai − freeLiability) / 100) × $1.25
- *
- * Catatan: Karena batas minimum tier dilekatkan ke freeLiability,
- *   tier $3.50 berlaku untuk selisih ≤ $200 di atas freeLiability.
+ * ===== FedEx =====
+ * =IF(B2 <= MAX(B4; (B3*2.20462)*B5); 0; CEILING((B2 - MAX(B4; (B3*2.20462)*B5)) / B4; 1) * B6)
+ *   B2 = Nilai Barang (IDR)
+ *   B3 = Berat Barang (kg)
+ *   B4 = Batas Minimum (IDR)       ← juga dipakai sebagai step CEILING
+ *   B5 = Rate Berat per Lbs (IDR)
+ *   B6 = Biaya Premi per Kelipatan (IDR)
+ *   FreeCoverage = MAX(B4, B3 × 2.20462 × B5)
  */
 
 'use strict';
 
 // ─────────────────────────────────────────────
-//  CONFIG
+//  CONFIG (semua dalam IDR — sesuai default Excel)
 // ─────────────────────────────────────────────
-const CONFIG = {
+const DEFAULTS = {
   UPS: {
-    freeCoverage: 100,                             // selalu flat $100, tidak berbasis berat
-    minChargeTier: { max: 300, fee: 2.70 },        // flat fee untuk $100-$300
-    ratePerHundred: 2.10,                          // per $100 di atas $100
-    maxDeclared: 50000,
+    batasGratis:       1_480_000,  // IDR — free coverage sekaligus step CEILING
+    biayaPerKelipatan:    32_710,  // IDR per unit
   },
   FEDEX: {
-    freePerKg: 20.00,                              // $20/kg atau $9.07/lbs (internasional)
-    freeMin: 100,                                  // minimum free coverage $100
-    minChargeBand: 200,                            // tier flat berlaku untuk selisih ≤ $200
-    minChargeFee: 3.50,                            // flat fee pada tier minimal
-    ratePerHundred: 1.25,                          // per $100 dari selisih di atas freeLiability
-    maxDeclared: 50000,
+    batasMinimum:      1_375_000,  // IDR — free coverage minimum sekaligus step CEILING
+    ratePerLbs:          125_000,  // IDR per lbs
+    biayaPerKelipatan:    34_000,  // IDR per unit
   },
-  RANGE_TABLE_VALUES: [50, 100, 200, 300, 500, 750, 1000, 1500, 2000, 3000, 5000, 10000],
 };
 
-// Helper: hitung free liability FedEx berdasar berat
-function fedexFreeLiability(weightKg) {
-  const kg = (weightKg && weightKg > 0) ? weightKg : 0;
-  return Math.max(CONFIG.FEDEX.freeMin, kg * CONFIG.FEDEX.freePerKg);
-}
+// Live config (bisa diedit user)
+let CFG = JSON.parse(JSON.stringify(DEFAULTS));
 
 // Default kurs USD → IDR
 let usdToIdr = 16300;
 
 // ─────────────────────────────────────────────
-//  CALCULATION FUNCTIONS
+//  CALCULATION FUNCTIONS (all in IDR)
 // ─────────────────────────────────────────────
 
 /**
  * Hitung biaya UPS Declared Value
- * @param {number} declaredValueUSD - Nilai barang dalam USD
+ * Formula Excel: =IF(E3 <= E4; 0; CEILING((E3 - E4) / E4; 1) * E5)
+ *
+ * @param {number} nilaiIDR - Nilai barang dalam IDR
  * @returns {{ fee: number, note: string }}
  */
-function calcUPS(declaredValueUSD) {
-  const v = declaredValueUSD;
-  if (v <= 0) return { fee: 0, note: '' };
+function calcUPS(nilaiIDR) {
+  const bg  = CFG.UPS.batasGratis;
+  const bpk = CFG.UPS.biayaPerKelipatan;
 
-  if (v <= CONFIG.UPS.freeCoverage) {
-    return { fee: 0, note: 'Nilai ≤ $100 — termasuk dalam biaya pengiriman.' };
-  }
-
-  if (v <= CONFIG.UPS.minChargeTier.max) {
+  if (nilaiIDR <= bg) {
     return {
-      fee: CONFIG.UPS.minChargeTier.fee,
-      note: `Nilai $100–$300 — flat minimum fee $${CONFIG.UPS.minChargeTier.fee.toFixed(2)}.`,
+      fee: 0,
+      note: `Nilai ${fmtIdr(nilaiIDR)} ≤ Batas Gratis ${fmtIdr(bg)} → Gratis`,
     };
   }
 
-  // Nilai > $300: CEILING((Nilai − 100) / 100) × $2.10
-  const excessOver100 = v - CONFIG.UPS.freeCoverage;
-  const units = Math.ceil(excessOver100 / 100);
-  const fee = units * CONFIG.UPS.ratePerHundred;
+  const units = Math.ceil((nilaiIDR - bg) / bg);
+  const fee   = units * bpk;
   return {
-    fee: roundCents(fee),
-    note: `⌈(${fmt(v)} − $100) ÷ 100⌉ = ${units} units × $${CONFIG.UPS.ratePerHundred}`,
+    fee,
+    note: `⌈(${fmtIdr(nilaiIDR)} − ${fmtIdr(bg)}) ÷ ${fmtIdr(bg)}⌉ = ${units} unit × ${fmtIdr(bpk)}`,
   };
 }
 
 /**
- * Hitung biaya FedEx Declared Value (mendukung berat untuk free liability berbasis kg)
- * @param {number} declaredValueUSD - Nilai barang dalam USD
- * @param {number} [weightKg=0]     - Berat paket dalam kg (opsional; 0 = gunakan $100 flat)
- * @returns {{ fee: number, note: string, freeLiability: number }}
+ * Hitung biaya FedEx Declared Value
+ * Formula Excel: =IF(B2 <= MAX(B4; (B3*2.20462)*B5); 0; CEILING((B2 - MAX(B4; (B3*2.20462)*B5)) / B4; 1) * B6)
+ *
+ * @param {number} nilaiIDR  - Nilai barang dalam IDR
+ * @param {number} beratKg   - Berat dalam kg
+ * @returns {{ fee: number, freeCoverage: number, note: string }}
  */
-function calcFedEx(declaredValueUSD, weightKg) {
-  const v = declaredValueUSD;
-  const w = (weightKg && weightKg > 0) ? weightKg : 0;
-  const freeLiab = fedexFreeLiability(w);
+function calcFedEx(nilaiIDR, beratKg) {
+  const bm  = CFG.FEDEX.batasMinimum;
+  const rpl = CFG.FEDEX.ratePerLbs;
+  const bpk = CFG.FEDEX.biayaPerKelipatan;
+  const kg  = beratKg > 0 ? beratKg : 0;
+  const lbs = kg * 2.20462;
 
-  if (v <= 0) return { fee: 0, note: '', freeLiability: freeLiab };
+  // Free coverage = MAX(BatasMin, berat_lbs × RatePerLbs)
+  const weightCoverage = lbs * rpl;
+  const freeCoverage   = Math.max(bm, weightCoverage);
 
-  if (v <= freeLiab) {
-    const note = w > 0
-      ? `Nilai ≤ MAX($100, ${w}kg × $20) = ${fmt(freeLiab)} — termasuk dalam biaya pengiriman (gratis).`
-      : `Nilai ≤ $100 — termasuk dalam biaya pengiriman (gratis).`;
-    return { fee: 0, note, freeLiability: freeLiab };
+  if (nilaiIDR <= freeCoverage) {
+    const noteWeight = kg > 0
+      ? `${kg}kg × 2.20462 × ${fmtIdr(rpl)} = ${fmtIdr(Math.round(weightCoverage))}`
+      : `(berat tidak diisi)`;
+    return {
+      fee: 0,
+      freeCoverage,
+      note: `Nilai ≤ MAX(${fmtIdr(bm)}, ${noteWeight}) = ${fmtIdr(Math.round(freeCoverage))} → Gratis`,
+    };
   }
 
-  const excess = v - freeLiab;  // selisih di atas free liability
+  const units = Math.ceil((nilaiIDR - freeCoverage) / bm);
+  const fee   = units * bpk;
 
-  // Tier flat minimum: jika selisih ≤ $200
-  if (excess <= CONFIG.FEDEX.minChargeBand) {
-    const note = w > 0
-      ? `Selisih ${fmt(excess)} ≤ $200 di atas free liability ${fmt(freeLiab)} → flat fee $${CONFIG.FEDEX.minChargeFee.toFixed(2)}.`
-      : `Selisih $${excess.toFixed(2)} ≤ $200 di atas $100 → flat fee $${CONFIG.FEDEX.minChargeFee.toFixed(2)}.`;
-    return { fee: CONFIG.FEDEX.minChargeFee, note, freeLiability: freeLiab };
-  }
-
-  // Selisih > $200: CEILING(excess / 100) × $1.25
-  const units = Math.ceil(excess / 100);
-  const fee = units * CONFIG.FEDEX.ratePerHundred;
   return {
-    fee: roundCents(fee),
-    note: `⌈(${fmt(v)} − ${fmt(freeLiab)}) ÷ 100⌉ = ${units} units × $${CONFIG.FEDEX.ratePerHundred}`,
-    freeLiability: freeLiab,
+    fee,
+    freeCoverage,
+    note: `⌈(${fmtIdr(nilaiIDR)} − ${fmtIdr(Math.round(freeCoverage))}) ÷ ${fmtIdr(bm)}⌉ = ${units} unit × ${fmtIdr(bpk)}`,
   };
 }
 
 // ─────────────────────────────────────────────
 //  HELPERS
 // ─────────────────────────────────────────────
-function roundCents(n) { return Math.round(n * 100) / 100; }
-function fmt(n) { return '$' + n.toFixed(2); }
 function fmtIdr(n) {
-  return 'Rp ' + Math.round(n).toLocaleString('id-ID');
+  return 'Rp\u00a0' + Math.round(n).toLocaleString('id-ID');
 }
+function fmtUsd(n) {
+  return '$' + (n / usdToIdr).toFixed(2);
+}
+function toUsd(idr) { return idr / usdToIdr; }
 function toIdr(usd) { return usd * usdToIdr; }
 
 // ─────────────────────────────────────────────
 //  UI HELPERS
 // ─────────────────────────────────────────────
-function showResult(containerId) {
-  const el = document.getElementById(containerId);
+function showEl(id) {
+  const el = document.getElementById(id);
   el.style.display = 'block';
-  el.style.animation = 'none'; el.offsetHeight; // reflow
+  el.style.animation = 'none'; el.offsetHeight;
   el.style.animation = '';
 }
+function hideEl(id) { document.getElementById(id).style.display = 'none'; }
 
-function renderResult({ carrier, valor, feeUSD, note, freeLiab }) {
-  const prefix = carrier.toLowerCase();
-  const idr = toIdr(feeUSD);
+function el(id) { return document.getElementById(id); }
 
-  document.getElementById(`${prefix}-res-value`).textContent = fmt(valor) + ` (${fmtIdr(toIdr(valor))})`;
-  document.getElementById(`${prefix}-res-fee`).textContent = feeUSD === 0 ? 'Gratis' : fmt(feeUSD);
-  document.getElementById(`${prefix}-res-fee-idr`).textContent = feeUSD === 0 ? '—' : fmtIdr(idr);
-  document.getElementById(`${prefix}-res-note`).textContent = note;
+function renderResult({ carrier, nilaiIDR, beratKg, feeIDR, freeCoverageIDR, note }) {
+  const p = carrier.toLowerCase();
 
-  // Tampilkan free liability baris khusus jika FedEx dengan berat
-  const freeLiabRow = document.getElementById(`${prefix}-res-freeliab-row`);
-  if (freeLiabRow) {
-    if (freeLiab && freeLiab > 100) {
-      freeLiabRow.style.display = 'flex';
-      document.getElementById(`${prefix}-res-freeliab`).textContent =
-        fmt(freeLiab) + ` (${fmtIdr(toIdr(freeLiab))})`;
+  el(`${p}-res-nilai`).textContent    = fmtIdr(nilaiIDR) + '  |  ' + fmtUsd(nilaiIDR);
+  el(`${p}-res-berat`).textContent    = beratKg > 0 ? beratKg + ' kg  (' + (beratKg * 2.20462).toFixed(3) + ' lbs)' : '—';
+  el(`${p}-res-fee`).textContent      = feeIDR === 0 ? 'Gratis' : fmtIdr(feeIDR);
+  el(`${p}-res-fee-usd`).textContent  = feeIDR === 0 ? '—' : fmtUsd(feeIDR);
+  el(`${p}-res-note`).textContent     = note;
+
+  const fcRow = el(`${p}-res-fc-row`);
+  if (fcRow) {
+    if (freeCoverageIDR !== undefined) {
+      fcRow.style.display = 'flex';
+      el(`${p}-res-fc`).textContent = fmtIdr(freeCoverageIDR) + '  |  ' + fmtUsd(freeCoverageIDR);
     } else {
-      freeLiabRow.style.display = 'none';
+      fcRow.style.display = 'none';
     }
   }
 
-  document.getElementById(`${prefix}-res-fee`).parentElement.classList.toggle('highlight', feeUSD > 0);
-  showResult(`${prefix}-result`);
+  el(`${p}-res-fee`).closest('.result-row').classList.toggle('highlight', feeIDR > 0);
+  showEl(`${p}-result`);
 }
 
 // ─────────────────────────────────────────────
 //  KURS EDITOR
 // ─────────────────────────────────────────────
-const rateDisplay = document.getElementById('rate-value-display');
-const rateEditor = document.getElementById('rate-editor');
-const rateEditBtn = document.getElementById('rate-edit-btn');
-const applyRateBtn = document.getElementById('apply-rate-btn');
-const customRateInput = document.getElementById('custom-rate');
-
-rateEditBtn.addEventListener('click', () => {
-  const open = rateEditor.style.display !== 'none';
-  rateEditor.style.display = open ? 'none' : 'block';
-  rateEditor.style.animation = open ? '' : 'fadeSlide 0.3s ease';
+el('rate-edit-btn').addEventListener('click', () => {
+  const open = el('rate-editor').style.display !== 'none';
+  el('rate-editor').style.display = open ? 'none' : 'block';
 });
 
-applyRateBtn.addEventListener('click', () => {
-  const val = parseFloat(customRateInput.value);
+el('apply-rate-btn').addEventListener('click', () => {
+  const val = parseFloat(el('custom-rate').value);
   if (val && val > 0) {
     usdToIdr = val;
-    rateDisplay.textContent = fmtIdr(usdToIdr).replace('Rp ', 'Rp ');
-    rateEditor.style.display = 'none';
+    el('rate-value-display').textContent = 'Rp\u00a0' + Math.round(usdToIdr).toLocaleString('id-ID');
+    el('rate-editor').style.display = 'none';
+    // Sync USD fields if IDR fields have values
+    syncAllUsd();
   }
 });
 
 // ─────────────────────────────────────────────
+//  CONSTANTS CONFIG EDITOR
+// ─────────────────────────────────────────────
+el('config-toggle-btn').addEventListener('click', () => {
+  const panel = el('config-panel');
+  const isOpen = panel.style.display !== 'none';
+  panel.style.display = isOpen ? 'none' : 'block';
+  el('config-toggle-btn').textContent = isOpen ? '⚙️ Konfigurasi Konstanta' : '⚙️ Tutup Konfigurasi';
+});
+
+el('apply-config-btn').addEventListener('click', () => {
+  const readIdr = id => {
+    const v = parseFloat(el(id).value.replace(/\./g, '').replace(',', '.'));
+    return isNaN(v) || v <= 0 ? null : v;
+  };
+
+  const upsBG  = readIdr('cfg-ups-batas-gratis');
+  const upsBPK = readIdr('cfg-ups-biaya');
+  const fdxBM  = readIdr('cfg-fdx-batas-min');
+  const fdxRPL = readIdr('cfg-fdx-rate-lbs');
+  const fdxBPK = readIdr('cfg-fdx-biaya');
+
+  if (upsBG)  CFG.UPS.batasGratis       = upsBG;
+  if (upsBPK) CFG.UPS.biayaPerKelipatan = upsBPK;
+  if (fdxBM)  CFG.FEDEX.batasMinimum    = fdxBM;
+  if (fdxRPL) CFG.FEDEX.ratePerLbs      = fdxRPL;
+  if (fdxBPK) CFG.FEDEX.biayaPerKelipatan = fdxBPK;
+
+  showToast('✓ Konstanta berhasil diperbarui');
+  el('config-panel').style.display = 'none';
+  el('config-toggle-btn').textContent = '⚙️ Konfigurasi Konstanta';
+});
+
+el('reset-config-btn').addEventListener('click', () => {
+  CFG = JSON.parse(JSON.stringify(DEFAULTS));
+  el('cfg-ups-batas-gratis').value = DEFAULTS.UPS.batasGratis.toLocaleString('id-ID');
+  el('cfg-ups-biaya').value        = DEFAULTS.UPS.biayaPerKelipatan.toLocaleString('id-ID');
+  el('cfg-fdx-batas-min').value    = DEFAULTS.FEDEX.batasMinimum.toLocaleString('id-ID');
+  el('cfg-fdx-rate-lbs').value     = DEFAULTS.FEDEX.ratePerLbs.toLocaleString('id-ID');
+  el('cfg-fdx-biaya').value        = DEFAULTS.FEDEX.biayaPerKelipatan.toLocaleString('id-ID');
+  showToast('↺ Reset ke nilai default');
+});
+
+function showToast(msg) {
+  const t = el('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 2500);
+}
+
+// ─────────────────────────────────────────────
 //  CARRIER TABS
 // ─────────────────────────────────────────────
-const tabs = document.querySelectorAll('.carrier-tab');
+const tabs   = document.querySelectorAll('.carrier-tab');
 const panels = { ups: 'panel-ups', fedex: 'panel-fedex', compare: 'panel-compare' };
 
 tabs.forEach(tab => {
@@ -208,97 +241,106 @@ tabs.forEach(tab => {
     tab.classList.add('active');
     const carrier = tab.dataset.carrier;
     Object.values(panels).forEach(id => {
-      document.getElementById(id).style.display = 'none';
+      el(id).style.display = 'none';
     });
-    document.getElementById(panels[carrier]).style.display = carrier === 'compare' ? 'block' : 'grid';
+    el(panels[carrier]).style.display = carrier === 'compare' ? 'block' : 'grid';
   });
 });
 
 // ─────────────────────────────────────────────
 //  IDR ↔ USD SYNC
 // ─────────────────────────────────────────────
-function setupIdrSync(usdInputId, idrInputId) {
-  const usdInput = document.getElementById(usdInputId);
-  const idrInput = document.getElementById(idrInputId);
-  let updating = false;
-
-  usdInput.addEventListener('input', () => {
-    if (updating) return; updating = true;
-    const val = parseFloat(usdInput.value);
-    idrInput.value = val > 0 ? Math.round(val * usdToIdr) : '';
-    updating = false;
-  });
+function setupSync(idrId, usdId) {
+  const idrInput = el(idrId);
+  const usdInput = el(usdId);
+  let busy = false;
 
   idrInput.addEventListener('input', () => {
-    if (updating) return; updating = true;
-    const val = parseFloat(idrInput.value);
-    usdInput.value = val > 0 ? (val / usdToIdr).toFixed(2) : '';
-    updating = false;
+    if (busy) return; busy = true;
+    const v = parseRaw(idrInput.value);
+    usdInput.value = v > 0 ? (v / usdToIdr).toFixed(2) : '';
+    busy = false;
+  });
+
+  usdInput.addEventListener('input', () => {
+    if (busy) return; busy = true;
+    const v = parseFloat(usdInput.value);
+    idrInput.value = v > 0 ? Math.round(v * usdToIdr) : '';
+    busy = false;
   });
 }
 
-setupIdrSync('ups-valor', 'ups-valor-idr');
-setupIdrSync('fedex-valor', 'fedex-valor-idr');
-setupIdrSync('cmp-valor', 'cmp-valor-idr');
+function parseRaw(s) {
+  // handle IDR input with dots as thousand separator (Indonesian style)
+  return parseFloat(String(s).replace(/\./g, '').replace(',', '.')) || 0;
+}
+
+function syncAllUsd() {
+  ['ups', 'fedex', 'cmp'].forEach(p => {
+    const idrVal = parseRaw(el(`${p}-idr`).value);
+    if (idrVal > 0) el(`${p}-usd`).value = (idrVal / usdToIdr).toFixed(2);
+  });
+}
+
+setupSync('ups-idr', 'ups-usd');
+setupSync('fedex-idr', 'fedex-usd');
+setupSync('cmp-idr', 'cmp-usd');
 
 // ─────────────────────────────────────────────
 //  UPS CALC
 // ─────────────────────────────────────────────
-document.getElementById('calc-ups-btn').addEventListener('click', () => {
-  const raw = parseFloat(document.getElementById('ups-valor').value);
-  if (isNaN(raw) || raw < 0) { alert('Masukkan nilai barang yang valid.'); return; }
-  const { fee, note } = calcUPS(raw);
-  renderResult({ carrier: 'ups', valor: raw, feeUSD: fee, note });
+el('calc-ups-btn').addEventListener('click', () => {
+  const nilaiIDR = getNilaiIDR('ups');
+  if (nilaiIDR === null) return;
+  const { fee, note } = calcUPS(nilaiIDR);
+  renderResult({ carrier: 'ups', nilaiIDR, beratKg: 0, feeIDR: fee, note });
 });
 
 // ─────────────────────────────────────────────
 //  FEDEX CALC
 // ─────────────────────────────────────────────
-document.getElementById('calc-fedex-btn').addEventListener('click', () => {
-  const raw = parseFloat(document.getElementById('fedex-valor').value);
-  const wkg = parseFloat(document.getElementById('fedex-weight').value) || 0;
-  if (isNaN(raw) || raw < 0) { alert('Masukkan nilai barang yang valid.'); return; }
-  const { fee, note, freeLiability } = calcFedEx(raw, wkg);
-  renderResult({ carrier: 'fedex', valor: raw, feeUSD: fee, note, freeLiab: freeLiability });
+el('calc-fedex-btn').addEventListener('click', () => {
+  const nilaiIDR = getNilaiIDR('fedex');
+  if (nilaiIDR === null) return;
+  const beratKg  = parseFloat(el('fedex-weight').value) || 0;
+  const { fee, freeCoverage, note } = calcFedEx(nilaiIDR, beratKg);
+  renderResult({ carrier: 'fedex', nilaiIDR, beratKg, feeIDR: fee, freeCoverageIDR: freeCoverage, note });
 });
 
 // ─────────────────────────────────────────────
 //  COMPARE CALC
 // ─────────────────────────────────────────────
-document.getElementById('calc-cmp-btn').addEventListener('click', () => {
-  const raw = parseFloat(document.getElementById('cmp-valor').value);
-  const wkg = parseFloat(document.getElementById('cmp-weight').value) || 0;
-  if (isNaN(raw) || raw < 0) { alert('Masukkan nilai barang yang valid.'); return; }
+el('calc-cmp-btn').addEventListener('click', () => {
+  const nilaiIDR = getNilaiIDR('cmp');
+  if (nilaiIDR === null) return;
+  const beratKg = parseFloat(el('cmp-weight').value) || 0;
 
-  const ups = calcUPS(raw);
-  const fedex = calcFedEx(raw, wkg);
+  const ups   = calcUPS(nilaiIDR);
+  const fedex = calcFedEx(nilaiIDR, beratKg);
 
-  // Update columns
-  document.getElementById('cmp-ups-fee').textContent = ups.fee === 0 ? 'Gratis' : fmt(ups.fee);
-  document.getElementById('cmp-ups-fee-idr').textContent = ups.fee === 0 ? '—' : fmtIdr(toIdr(ups.fee));
-  document.getElementById('cmp-ups-note').textContent = ups.note;
+  el('cmp-ups-fee').textContent     = ups.fee === 0 ? 'Gratis' : fmtIdr(ups.fee);
+  el('cmp-ups-fee-usd').textContent = ups.fee === 0 ? '—' : fmtUsd(ups.fee);
+  el('cmp-ups-note').textContent    = ups.note;
 
-  document.getElementById('cmp-fedex-fee').textContent = fedex.fee === 0 ? 'Gratis' : fmt(fedex.fee);
-  document.getElementById('cmp-fedex-fee-idr').textContent = fedex.fee === 0 ? '—' : fmtIdr(toIdr(fedex.fee));
-  document.getElementById('cmp-fedex-note').textContent = fedex.note;
+  el('cmp-fedex-fee').textContent     = fedex.fee === 0 ? 'Gratis' : fmtIdr(fedex.fee);
+  el('cmp-fedex-fee-usd').textContent = fedex.fee === 0 ? '—' : fmtUsd(fedex.fee);
+  el('cmp-fedex-note').textContent    = fedex.note;
 
-  // Tampilkan free liability FedEx jika berbasis berat
-  const cmpFedexLiab = document.getElementById('cmp-fedex-liab');
-  if (cmpFedexLiab) {
-    if (fedex.freeLiability > 100) {
-      cmpFedexLiab.style.display = 'block';
-      cmpFedexLiab.textContent = `Free liability: ${fmt(fedex.freeLiability)} (${wkg}kg × $20)`;
-    } else {
-      cmpFedexLiab.style.display = 'none';
-    }
+  const liabEl = el('cmp-fedex-liab');
+  if (fedex.freeCoverage && fedex.freeCoverage > CFG.FEDEX.batasMinimum) {
+    liabEl.style.display = 'block';
+    liabEl.textContent = `Free coverage: ${fmtIdr(fedex.freeCoverage)}`;
+  } else {
+    liabEl.style.display = 'none';
   }
 
-  // Winner highlight
-  const upsCol = document.getElementById('cmp-ups-col');
-  const fedexCol = document.getElementById('cmp-fedex-col');
-  upsCol.classList.remove('winner'); fedexCol.classList.remove('winner');
-  upsCol.querySelectorAll('.winner-badge').forEach(el => el.remove());
-  fedexCol.querySelectorAll('.winner-badge').forEach(el => el.remove());
+  // Winner
+  const upsCol   = el('cmp-ups-col');
+  const fedexCol = el('cmp-fedex-col');
+  [upsCol, fedexCol].forEach(c => {
+    c.classList.remove('winner');
+    c.querySelectorAll('.winner-badge').forEach(b => b.remove());
+  });
 
   if (ups.fee < fedex.fee) {
     upsCol.classList.add('winner');
@@ -307,54 +349,73 @@ document.getElementById('calc-cmp-btn').addEventListener('click', () => {
     fedexCol.classList.add('winner');
     fedexCol.insertAdjacentHTML('beforeend', '<span class="winner-badge">✓ Lebih Murah</span>');
   } else {
-    upsCol.insertAdjacentHTML('beforeend', '<span class="winner-badge" style="color:#a1a1c1;background:rgba(255,255,255,0.05);border-color:rgba(255,255,255,0.1)">= Sama</span>');
-    fedexCol.insertAdjacentHTML('beforeend', '<span class="winner-badge" style="color:#a1a1c1;background:rgba(255,255,255,0.05);border-color:rgba(255,255,255,0.1)">= Sama</span>');
+    const sameStyle = 'color:#a1a1c1;background:rgba(255,255,255,0.05);border-color:rgba(255,255,255,0.1)';
+    upsCol.insertAdjacentHTML('beforeend', `<span class="winner-badge" style="${sameStyle}">= Sama</span>`);
+    fedexCol.insertAdjacentHTML('beforeend', `<span class="winner-badge" style="${sameStyle}">= Sama</span>`);
   }
 
-  document.getElementById('compare-result').style.display = 'flex';
-
-  // Build range table (dengan berat untuk FedEx)
-  buildRangeTable(raw, wkg);
-  document.getElementById('range-table-wrap').style.display = 'block';
+  el('compare-result').style.display = 'flex';
+  buildRangeTable(nilaiIDR, beratKg);
+  showEl('range-table-wrap');
 });
+
+// ─────────────────────────────────────────────
+//  HELPER: get IDR value from either input
+// ─────────────────────────────────────────────
+function getNilaiIDR(prefix) {
+  let idrVal = parseRaw(el(`${prefix}-idr`).value);
+  if (!idrVal || idrVal <= 0) {
+    const usd = parseFloat(el(`${prefix}-usd`).value);
+    if (usd > 0) idrVal = usd * usdToIdr;
+  }
+  if (!idrVal || idrVal <= 0) {
+    alert('Masukkan nilai barang (IDR atau USD).');
+    return null;
+  }
+  return Math.round(idrVal);
+}
 
 // ─────────────────────────────────────────────
 //  RANGE TABLE
 // ─────────────────────────────────────────────
-function buildRangeTable(focusValue, weightKg) {
-  const values = [...new Set([...CONFIG.RANGE_TABLE_VALUES, Math.round(focusValue)])].sort((a, b) => a - b);
-  const tbody = document.getElementById('comp-table-body');
+// Reference values in IDR millions
+const RANGE_IDR = [
+  500_000, 1_000_000, 1_375_000, 1_480_000, 2_000_000,
+  3_000_000, 5_000_000, 10_000_000, 20_000_000, 50_000_000,
+];
+
+function buildRangeTable(focusIDR, beratKg) {
+  const values = [...new Set([...RANGE_IDR, Math.round(focusIDR)])].sort((a, b) => a - b);
+  const tbody  = document.getElementById('comp-table-body');
   tbody.innerHTML = '';
 
-  const wkg = weightKg || 0;
-  const freeLiab = fedexFreeLiability(wkg);
-
-  // Update table header to show FedEx free liability if weight-based
+  const freeCovFedex = calcFedEx(0, beratKg).freeCoverage || CFG.FEDEX.batasMinimum;
   const thFedex = document.querySelector('#comp-table thead tr th:nth-child(3)');
   if (thFedex) {
-    thFedex.textContent = wkg > 0
-      ? `FedEx Fee (free: ${fmt(freeLiab)})`
-      : 'FedEx Fee (USD)';
+    thFedex.textContent = beratKg > 0
+      ? `FedEx (free: ${fmtIdr(Math.round(freeCovFedex))})`
+      : 'FedEx Fee';
   }
 
   values.forEach(v => {
-    const ups = calcUPS(v);
-    const fedex = calcFedEx(v, wkg);
-    const diff = roundCents(Math.abs(ups.fee - fedex.fee));
-    let winner = '—';
-    if (ups.fee < fedex.fee) { winner = '<span class="td-winner-ups">UPS</span>'; }
-    else if (fedex.fee < ups.fee) { winner = '<span class="td-winner-fedex">FedEx</span>'; }
-    else { winner = '<span class="td-same">Sama</span>'; }
+    const ups   = calcUPS(v);
+    const fedex = calcFedEx(v, beratKg);
+    const diff  = Math.abs(ups.fee - fedex.fee);
 
-    const isFocus = v === Math.round(focusValue);
+    let winner = '—';
+    if (ups.fee < fedex.fee)       winner = '<span class="td-winner-ups">UPS</span>';
+    else if (fedex.fee < ups.fee)  winner = '<span class="td-winner-fedex">FedEx</span>';
+    else                            winner = '<span class="td-same">Sama</span>';
+
+    const isFocus  = v === Math.round(focusIDR);
     const rowStyle = isFocus ? ' style="background:rgba(99,102,241,0.1);"' : '';
 
     tbody.insertAdjacentHTML('beforeend', `
       <tr${rowStyle}>
-        <td>${isFocus ? '<strong>' : ''}${fmt(v)}${isFocus ? '</strong>' : ''}</td>
-        <td class="td-ups">${ups.fee === 0 ? 'Gratis' : fmt(ups.fee)}</td>
-        <td class="td-fedex">${fedex.fee === 0 ? 'Gratis' : fmt(fedex.fee)}</td>
-        <td>${diff > 0 ? fmt(diff) : '—'}</td>
+        <td>${isFocus ? '<strong>' : ''}${fmtIdr(v)}${isFocus ? '</strong>' : ''}</td>
+        <td class="td-ups">${ups.fee === 0 ? 'Gratis' : fmtIdr(ups.fee)}</td>
+        <td class="td-fedex">${fedex.fee === 0 ? 'Gratis' : fmtIdr(fedex.fee)}</td>
+        <td>${diff > 0 ? fmtIdr(diff) : '—'}</td>
         <td>${winner}</td>
       </tr>
     `);
@@ -364,27 +425,11 @@ function buildRangeTable(focusValue, weightKg) {
 // ─────────────────────────────────────────────
 //  ENTER KEY SUPPORT
 // ─────────────────────────────────────────────
-document.getElementById('ups-valor').addEventListener('keydown', e => {
-  if (e.key === 'Enter') document.getElementById('calc-ups-btn').click();
-});
-document.getElementById('ups-valor-idr').addEventListener('keydown', e => {
-  if (e.key === 'Enter') document.getElementById('calc-ups-btn').click();
-});
-document.getElementById('fedex-valor').addEventListener('keydown', e => {
-  if (e.key === 'Enter') document.getElementById('calc-fedex-btn').click();
-});
-document.getElementById('fedex-valor-idr').addEventListener('keydown', e => {
-  if (e.key === 'Enter') document.getElementById('calc-fedex-btn').click();
-});
-document.getElementById('fedex-weight').addEventListener('keydown', e => {
-  if (e.key === 'Enter') document.getElementById('calc-fedex-btn').click();
-});
-document.getElementById('cmp-weight').addEventListener('keydown', e => {
-  if (e.key === 'Enter') document.getElementById('calc-cmp-btn').click();
-});
-document.getElementById('cmp-valor').addEventListener('keydown', e => {
-  if (e.key === 'Enter') document.getElementById('calc-cmp-btn').click();
-});
-document.getElementById('cmp-valor-idr').addEventListener('keydown', e => {
-  if (e.key === 'Enter') document.getElementById('calc-cmp-btn').click();
+[['ups-idr', 'calc-ups-btn'], ['ups-usd', 'calc-ups-btn'],
+ ['fedex-idr', 'calc-fedex-btn'], ['fedex-usd', 'calc-fedex-btn'], ['fedex-weight', 'calc-fedex-btn'],
+ ['cmp-idr', 'calc-cmp-btn'], ['cmp-usd', 'calc-cmp-btn'], ['cmp-weight', 'calc-cmp-btn'],
+].forEach(([inputId, btnId]) => {
+  el(inputId).addEventListener('keydown', e => {
+    if (e.key === 'Enter') el(btnId).click();
+  });
 });

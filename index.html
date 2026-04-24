@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>UPS & FedEx Insurance / Liability Calculator</title>
-  <meta name="description" content="Kalkulator biaya insurance dan declared value liability untuk UPS dan FedEx dalam USD dan IDR." />
+  <meta name="description" content="Kalkulator biaya insurance dan declared value liability untuk UPS dan FedEx dalam IDR." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="style.css" />
@@ -16,15 +16,19 @@
     <div class="orb orb-3"></div>
   </div>
 
+  <!-- Toast -->
+  <div class="toast" id="toast"></div>
+
   <div class="container">
-    <!-- Header -->
+
+    <!-- ===== HEADER ===== -->
     <header class="header">
       <div class="header-logo">
         <svg width="36" height="36" viewBox="0 0 36 36" fill="none">
-          <rect width="36" height="36" rx="10" fill="url(#grad1)"/>
+          <rect width="36" height="36" rx="10" fill="url(#g1)"/>
           <path d="M10 18L16 24L26 12" stroke="white" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
           <defs>
-            <linearGradient id="grad1" x1="0" y1="0" x2="36" y2="36">
+            <linearGradient id="g1" x1="0" y1="0" x2="36" y2="36">
               <stop offset="0%" stop-color="#6366f1"/>
               <stop offset="100%" stop-color="#8b5cf6"/>
             </linearGradient>
@@ -35,14 +39,16 @@
           <p class="header-sub">UPS · FedEx · Declared Value</p>
         </div>
       </div>
-      <div class="rate-badge" id="rate-display">
-        <span class="rate-label">Kurs USD/IDR</span>
-        <span class="rate-value" id="rate-value-display">Rp 16.300</span>
-        <button class="rate-edit-btn" id="rate-edit-btn" title="Edit kurs">✎</button>
+      <div class="header-right">
+        <div class="rate-badge">
+          <span class="rate-label">Kurs USD/IDR</span>
+          <span class="rate-value" id="rate-value-display">Rp&nbsp;16.300</span>
+          <button class="rate-edit-btn" id="rate-edit-btn" title="Edit kurs">✎</button>
+        </div>
       </div>
     </header>
 
-    <!-- Kurs Editor (hidden by default) -->
+    <!-- Kurs Editor -->
     <div class="rate-editor card" id="rate-editor" style="display:none;">
       <label class="form-label">Kurs USD → IDR (manual)</label>
       <div class="rate-editor-row">
@@ -51,7 +57,64 @@
       </div>
     </div>
 
-    <!-- Carrier Selector -->
+    <!-- Config Toggle -->
+    <button class="btn btn-config" id="config-toggle-btn">⚙️ Konfigurasi Konstanta</button>
+
+    <!-- Config Panel -->
+    <div class="config-panel card" id="config-panel" style="display:none;">
+      <div class="config-grid">
+        <!-- UPS -->
+        <div class="config-col">
+          <div class="config-carrier-label ups-label">UPS</div>
+          <div class="form-group">
+            <label class="form-label" for="cfg-ups-batas-gratis">Batas Gratis (IDR) <span class="label-optional">— free coverage & step CEILING</span></label>
+            <div class="input-wrapper">
+              <span class="input-prefix">Rp</span>
+              <input type="number" id="cfg-ups-batas-gratis" class="form-input with-prefix" value="1480000" step="1000" />
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="cfg-ups-biaya">Biaya per Kelipatan (IDR)</label>
+            <div class="input-wrapper">
+              <span class="input-prefix">Rp</span>
+              <input type="number" id="cfg-ups-biaya" class="form-input with-prefix" value="32710" step="10" />
+            </div>
+          </div>
+        </div>
+
+        <!-- FedEx -->
+        <div class="config-col">
+          <div class="config-carrier-label fdx-label">FedEx</div>
+          <div class="form-group">
+            <label class="form-label" for="cfg-fdx-batas-min">Batas Minimum (IDR) <span class="label-optional">— free coverage min & step CEILING</span></label>
+            <div class="input-wrapper">
+              <span class="input-prefix">Rp</span>
+              <input type="number" id="cfg-fdx-batas-min" class="form-input with-prefix" value="1375000" step="1000" />
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="cfg-fdx-rate-lbs">Rate per Lbs (IDR)</label>
+            <div class="input-wrapper">
+              <span class="input-prefix">Rp</span>
+              <input type="number" id="cfg-fdx-rate-lbs" class="form-input with-prefix" value="125000" step="1000" />
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="cfg-fdx-biaya">Biaya per Kelipatan (IDR)</label>
+            <div class="input-wrapper">
+              <span class="input-prefix">Rp</span>
+              <input type="number" id="cfg-fdx-biaya" class="form-input with-prefix" value="34000" step="1000" />
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="config-actions">
+        <button class="btn btn-primary" id="apply-config-btn">Terapkan</button>
+        <button class="btn btn-ghost" id="reset-config-btn">↺ Reset Default</button>
+      </div>
+    </div>
+
+    <!-- ===== CARRIER TABS ===== -->
     <div class="carrier-tabs">
       <button class="carrier-tab active" id="tab-ups" data-carrier="ups">
         <img src="https://upload.wikimedia.org/wikipedia/commons/thumb/1/1b/UPS_Logo_Shield_2017.svg/120px-UPS_Logo_Shield_2017.svg.png" alt="UPS" class="carrier-logo" />
@@ -73,43 +136,44 @@
         <div class="info-grid">
           <div class="info-item">
             <span class="info-label">Free coverage</span>
-            <span class="info-value">Hingga $100</span>
+            <span class="info-value">Rp 1.480.000</span>
           </div>
           <div class="info-item">
-            <span class="info-label">Min. fee ($100–$300)</span>
-            <span class="info-value">$2.70 flat</span>
+            <span class="info-label">Step CEILING</span>
+            <span class="info-value">= Batas Gratis</span>
           </div>
           <div class="info-item">
-            <span class="info-label">Rate (> $300)</span>
-            <span class="info-value">$2.10 / $100</span>
+            <span class="info-label">Biaya per unit</span>
+            <span class="info-value">Rp 32.710</span>
           </div>
           <div class="info-item">
-            <span class="info-label">Maksimum coverage</span>
-            <span class="info-value">$50,000 / paket</span>
+            <span class="info-label">Berat diperhitungkan?</span>
+            <span class="info-value">❌ Tidak</span>
           </div>
         </div>
         <div class="formula-box">
-          <p class="formula-title">📐 Formula UPS</p>
-          <code>Nilai ≤ $100 → Gratis (sudah termasuk)<br>
-$100 &lt; Nilai ≤ $300 → Fee = $2.70<br>
-Nilai > $300 → Fee = CEILING((Nilai − $100) / 100) × $2.10</code>
+          <p class="formula-title">📐 Formula UPS (Excel)</p>
+          <code>=IF(Nilai &lt;= BatasGratis; 0;<br>
+  CEILING((Nilai − BatasGratis) / BatasGratis; 1)<br>
+  × BiayaPerKelipatan)</code>
         </div>
       </div>
 
       <div class="calc-card card">
         <h3 class="calc-title">🧮 Hitung Biaya UPS</h3>
+
         <div class="form-group">
-          <label class="form-label" for="ups-valor">Nilai Barang (USD)</label>
+          <label class="form-label" for="ups-idr">Nilai Barang (IDR) <span class="badge-primary">Utama</span></label>
           <div class="input-wrapper">
-            <span class="input-prefix">$</span>
-            <input type="number" id="ups-valor" class="form-input with-prefix" placeholder="0.00" min="0" step="0.01" />
+            <span class="input-prefix">Rp</span>
+            <input type="number" id="ups-idr" class="form-input with-prefix" placeholder="0" min="0" step="1000" />
           </div>
         </div>
         <div class="form-group">
-          <label class="form-label" for="ups-valor-idr">— atau masukkan nilai dalam IDR</label>
+          <label class="form-label" for="ups-usd">— atau masukkan dalam USD</label>
           <div class="input-wrapper">
-            <span class="input-prefix">Rp</span>
-            <input type="number" id="ups-valor-idr" class="form-input with-prefix" placeholder="0" min="0" step="1000" />
+            <span class="input-prefix">$</span>
+            <input type="number" id="ups-usd" class="form-input with-prefix" placeholder="0.00" min="0" step="0.01" />
           </div>
         </div>
         <button class="btn btn-primary full-width" id="calc-ups-btn">Hitung</button>
@@ -117,19 +181,19 @@ Nilai > $300 → Fee = CEILING((Nilai − $100) / 100) × $2.10</code>
         <div class="result-box" id="ups-result" style="display:none;">
           <div class="result-row">
             <span>Nilai Barang</span>
-            <span id="ups-res-value">-</span>
+            <span id="ups-res-nilai">-</span>
           </div>
           <div class="result-row">
-            <span>Coverage gratis</span>
-            <span class="tag-green">$100</span>
+            <span>Berat</span>
+            <span id="ups-res-berat">—</span>
           </div>
           <div class="result-row highlight">
             <span>Biaya Declared Value</span>
             <span id="ups-res-fee">-</span>
           </div>
           <div class="result-row">
-            <span>Biaya dalam IDR</span>
-            <span id="ups-res-fee-idr">-</span>
+            <span>≈ dalam USD</span>
+            <span id="ups-res-fee-usd">-</span>
           </div>
           <div class="result-row note-row">
             <span id="ups-res-note" class="note-text"></span>
@@ -145,81 +209,77 @@ Nilai > $300 → Fee = CEILING((Nilai − $100) / 100) × $2.10</code>
         <div class="info-grid">
           <div class="info-item">
             <span class="info-label">Free coverage</span>
-            <span class="info-value">MAX($100, berat × $20/kg)</span>
+            <span class="info-value">MAX(BatasMin, kg×2.20462×Rate/lbs)</span>
           </div>
           <div class="info-item">
-            <span class="info-label">Rate per lbs (intl)</span>
-            <span class="info-value">$9.07/lbs = $20/kg</span>
+            <span class="info-label">BatasMin default</span>
+            <span class="info-value">Rp 1.375.000</span>
           </div>
           <div class="info-item">
-            <span class="info-label">Min. fee (selisih ≤ $200)</span>
-            <span class="info-value">$3.50 flat</span>
+            <span class="info-label">Rate per lbs</span>
+            <span class="info-value">Rp 125.000/lbs</span>
           </div>
           <div class="info-item">
-            <span class="info-label">Rate (selisih > $200)</span>
-            <span class="info-value">$1.25 / $100</span>
-          </div>
-          <div class="info-item">
-            <span class="info-label">Maksimum coverage</span>
-            <span class="info-value">$50,000 / paket</span>
+            <span class="info-label">Biaya per unit</span>
+            <span class="info-value">Rp 34.000 / BatasMin</span>
           </div>
         </div>
         <div class="formula-box">
-          <p class="formula-title">📐 Formula FedEx (Internasional)</p>
-          <code>FreeLiab = MAX($100, berat_kg × $20)<br><br>
-Nilai ≤ FreeLiab → Gratis<br>
-0 &lt; Selisih ≤ $200 → Fee = $3.50<br>
-Selisih &gt; $200 → Fee = CEILING(Selisih / 100) × $1.25<br><br>
-<em>Selisih = Nilai − FreeLiab</em></code>
+          <p class="formula-title">📐 Formula FedEx (Excel)</p>
+          <code>FreeLiab = MAX(BatasMin; kg×2.20462×RatePerLbs)<br><br>
+=IF(Nilai &lt;= FreeLiab; 0;<br>
+  CEILING((Nilai − FreeLiab) / BatasMin; 1)<br>
+  × BiayaPerKelipatan)</code>
         </div>
       </div>
 
       <div class="calc-card card">
         <h3 class="calc-title">🧮 Hitung Biaya FedEx</h3>
+
         <div class="form-group">
-          <label class="form-label" for="fedex-valor">Nilai Barang (USD)</label>
-          <div class="input-wrapper">
-            <span class="input-prefix">$</span>
-            <input type="number" id="fedex-valor" class="form-input with-prefix" placeholder="0.00" min="0" step="0.01" />
-          </div>
-        </div>
-        <div class="form-group">
-          <label class="form-label" for="fedex-valor-idr">— atau masukkan nilai dalam IDR</label>
+          <label class="form-label" for="fedex-idr">Nilai Barang (IDR) <span class="badge-primary">Utama</span></label>
           <div class="input-wrapper">
             <span class="input-prefix">Rp</span>
-            <input type="number" id="fedex-valor-idr" class="form-input with-prefix" placeholder="0" min="0" step="1000" />
+            <input type="number" id="fedex-idr" class="form-input with-prefix" placeholder="0" min="0" step="1000" />
           </div>
         </div>
         <div class="form-group">
-          <label class="form-label" for="fedex-weight">Berat Paket (kg) <span class="label-optional">— untuk free liability berbasis berat</span></label>
+          <label class="form-label" for="fedex-usd">— atau masukkan dalam USD</label>
+          <div class="input-wrapper">
+            <span class="input-prefix">$</span>
+            <input type="number" id="fedex-usd" class="form-input with-prefix" placeholder="0.00" min="0" step="0.01" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="fedex-weight">Berat Barang (kg) <span class="badge-warning">Wajib diisi</span></label>
           <div class="input-wrapper">
             <span class="input-prefix">kg</span>
             <input type="number" id="fedex-weight" class="form-input with-prefix" placeholder="0" min="0" step="0.1" />
           </div>
-          <p class="form-hint">Kosongkan = gunakan flat $100. Isi berat = MAX($100, berat × $20)</p>
+          <p class="form-hint">Kosong = gunakan flat BatasMin. Isi = MAX(BatasMin, kg × 2.20462 × Rate/lbs)</p>
         </div>
         <button class="btn btn-primary full-width" id="calc-fedex-btn">Hitung</button>
 
         <div class="result-box" id="fedex-result" style="display:none;">
           <div class="result-row">
             <span>Nilai Barang</span>
-            <span id="fedex-res-value">-</span>
-          </div>
-          <div class="result-row" id="fedex-res-freeliab-row" style="display:none;">
-            <span>Free liability (berat-based)</span>
-            <span id="fedex-res-freeliab" class="tag-green">-</span>
+            <span id="fedex-res-nilai">-</span>
           </div>
           <div class="result-row">
-            <span>Coverage gratis (flat min.)</span>
-            <span class="tag-green">$100</span>
+            <span>Berat</span>
+            <span id="fedex-res-berat">—</span>
+          </div>
+          <div class="result-row" id="fedex-res-fc-row" style="display:none;">
+            <span>Free Coverage (berat-based)</span>
+            <span id="fedex-res-fc" class="tag-green">-</span>
           </div>
           <div class="result-row highlight">
             <span>Biaya Declared Value</span>
             <span id="fedex-res-fee">-</span>
           </div>
           <div class="result-row">
-            <span>Biaya dalam IDR</span>
-            <span id="fedex-res-fee-idr">-</span>
+            <span>≈ dalam USD</span>
+            <span id="fedex-res-fee-usd">-</span>
           </div>
           <div class="result-row note-row">
             <span id="fedex-res-note" class="note-text"></span>
@@ -232,27 +292,28 @@ Selisih &gt; $200 → Fee = CEILING(Selisih / 100) × $1.25<br><br>
     <div class="panel" id="panel-compare" style="display:none;">
       <div class="calc-card card" style="max-width:520px;margin:0 auto;">
         <h3 class="calc-title">⚖️ Perbandingan UPS vs FedEx</h3>
+
         <div class="form-group">
-          <label class="form-label" for="cmp-valor">Nilai Barang (USD)</label>
-          <div class="input-wrapper">
-            <span class="input-prefix">$</span>
-            <input type="number" id="cmp-valor" class="form-input with-prefix" placeholder="0.00" min="0" step="0.01" />
-          </div>
-        </div>
-        <div class="form-group">
-          <label class="form-label" for="cmp-valor-idr">— atau masukkan nilai dalam IDR</label>
+          <label class="form-label" for="cmp-idr">Nilai Barang (IDR) <span class="badge-primary">Utama</span></label>
           <div class="input-wrapper">
             <span class="input-prefix">Rp</span>
-            <input type="number" id="cmp-valor-idr" class="form-input with-prefix" placeholder="0" min="0" step="1000" />
+            <input type="number" id="cmp-idr" class="form-input with-prefix" placeholder="0" min="0" step="1000" />
           </div>
         </div>
         <div class="form-group">
-          <label class="form-label" for="cmp-weight">Berat Paket (kg) <span class="label-optional">— untuk FedEx free liability berbasis berat</span></label>
+          <label class="form-label" for="cmp-usd">— atau masukkan dalam USD</label>
+          <div class="input-wrapper">
+            <span class="input-prefix">$</span>
+            <input type="number" id="cmp-usd" class="form-input with-prefix" placeholder="0.00" min="0" step="0.01" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="cmp-weight">Berat Barang (kg) <span class="label-optional">— untuk FedEx free coverage berbasis berat</span></label>
           <div class="input-wrapper">
             <span class="input-prefix">kg</span>
             <input type="number" id="cmp-weight" class="form-input with-prefix" placeholder="0" min="0" step="0.1" />
           </div>
-          <p class="form-hint">Mempengaruhi FedEx saja. UPS selalu flat $100.</p>
+          <p class="form-hint">Hanya mempengaruhi FedEx. UPS tidak berbasis berat.</p>
         </div>
         <button class="btn btn-primary full-width" id="calc-cmp-btn">Bandingkan</button>
       </div>
@@ -261,14 +322,14 @@ Selisih &gt; $200 → Fee = CEILING(Selisih / 100) × $1.25<br><br>
         <div class="compare-col card" id="cmp-ups-col">
           <div class="cmp-carrier-name">UPS</div>
           <div class="cmp-fee" id="cmp-ups-fee">-</div>
-          <div class="cmp-fee-idr" id="cmp-ups-fee-idr">-</div>
+          <div class="cmp-fee-idr" id="cmp-ups-fee-usd">-</div>
           <div class="cmp-note" id="cmp-ups-note"></div>
         </div>
         <div class="compare-vs">vs</div>
         <div class="compare-col card" id="cmp-fedex-col">
           <div class="cmp-carrier-name">FedEx</div>
           <div class="cmp-fee" id="cmp-fedex-fee">-</div>
-          <div class="cmp-fee-idr" id="cmp-fedex-fee-idr">-</div>
+          <div class="cmp-fee-idr" id="cmp-fedex-fee-usd">-</div>
           <div class="cmp-note" id="cmp-fedex-note"></div>
           <div class="cmp-liab" id="cmp-fedex-liab" style="display:none;"></div>
         </div>
@@ -276,14 +337,14 @@ Selisih &gt; $200 → Fee = CEILING(Selisih / 100) × $1.25<br><br>
 
       <!-- Range Comparison Table -->
       <div class="table-section card" id="range-table-wrap" style="display:none;">
-        <h3 class="calc-title">📊 Tabel Perbandingan Berbagai Nilai</h3>
+        <h3 class="calc-title">📊 Tabel Perbandingan Berbagai Nilai (IDR)</h3>
         <div class="table-scroll">
           <table class="comp-table" id="comp-table">
             <thead>
               <tr>
-                <th>Nilai Barang (USD)</th>
-                <th>UPS Fee (USD)</th>
-                <th>FedEx Fee (USD)</th>
+                <th>Nilai Barang (IDR)</th>
+                <th>UPS Fee</th>
+                <th>FedEx Fee</th>
                 <th>Selisih</th>
                 <th>Lebih Murah</th>
               </tr>
@@ -296,8 +357,8 @@ Selisih &gt; $200 → Fee = CEILING(Selisih / 100) × $1.25<br><br>
 
     <!-- Footer -->
     <footer class="footer">
-      <p>⚠️ <strong>Catatan:</strong> Declared Value bukan asuransi; ini adalah batas maksimum tanggung jawab carrier. Berlaku untuk pengiriman internasional. Kurs USD/IDR dapat disesuaikan manual.</p>
-      <p class="footer-ref">Referensi: UPS Rate & Service Guide 2025 · FedEx Standard List Rates 2026 (eff. Jan 5, 2026)</p>
+      <p>⚠️ <strong>Catatan:</strong> Declared Value bukan asuransi — ini adalah batas maksimum tanggung jawab carrier. Konstanta IDR dapat disesuaikan melalui panel Konfigurasi sesuai kurs berlaku.</p>
+      <p class="footer-ref">Formula dari Excel: UPS =IF(Nilai≤BatasGratis;0;CEILING((Nilai−BatasGratis)/BatasGratis;1)×Biaya) · FedEx =IF(Nilai≤MAX(BatasMin;kg×2.20462×Rate);0;CEILING((Nilai−FreeLiab)/BatasMin;1)×Biaya)</p>
     </footer>
   </div>
 
